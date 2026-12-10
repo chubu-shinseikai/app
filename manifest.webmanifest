@@ -1,6 +1,6 @@
 {
-  "name": "中部伸誓会",
-  "short_name": "伸誓会",
+  "name": "中部伸誓会アプリ",
+  "short_name": "中部伸誓会アプリ",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
