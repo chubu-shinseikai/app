@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>中部伸誓会アプリ</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="中部伸誓会アプリ">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0C1940">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  html, body { margin: 0; height: 100%; background: #0C1940; font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  iframe { position: fixed; left: 0; right: 0; bottom: 0; top: calc(env(safe-area-inset-top) + var(--bar, 0px)); width: 100%; height: calc(100% - env(safe-area-inset-top) - var(--bar, 0px)); border: 0; background: #F5F4F0; }
+  #pushbar { display: none; position: fixed; left: 0; right: 0; top: env(safe-area-inset-top); height: 52px; background: #0C1940; color: #fff; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px; box-sizing: border-box; font-size: 13px; }
+  #pushbar button { border: 0; border-radius: 999px; font: inherit; font-weight: 700; cursor: pointer; }
+  #pushOn { background: #E2C273; color: #0C1940; padding: 8px 14px; }
+  #pushLater { background: transparent; color: #C9CCD8; padding: 8px 6px; font-weight: 400; }
+</style>
+</head>
+<body>
+<div id="pushbar" role="region" aria-label="通知の設定">
+  <span>新しい会合や確約を、通知とバッジでお知らせします</span>
+  <span><button id="pushLater">あとで</button><button id="pushOn">通知をオン</button></span>
+</div>
+<!-- 中部伸誓会アプリ（Apps Script のウェブアプリ）をこのページの中に表示する -->
+<iframe id="app" src="https://script.google.com/macros/s/AKfycbyPTPolVdX7-rxq6gZSL3RWCqQI5lLleurEs4EZgVwMZmo2D5ANjFAJ9geXC871mlIy/exec" title="中部伸誓会アプリ" allow="clipboard-write"></iframe>
+
+<script src="https://www.gstatic.com/firebasejs/13.0.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.0.0/firebase-messaging-compat.js"></script>
+<script src="push-config.js"></script>
+<script>
+{
+  const bar = document.getElementById('pushbar');
+  let appWin = null, appOrigin = '', reg = null, messaging = null, loggedIn = false;
+  const cfg = window.SHINSEIKAI_PUSH || {};
+  const configured = cfg.firebaseConfig && !/^ここに/.test(cfg.firebaseConfig.apiKey || 'ここに');
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const supported = configured && 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window && standalone;
+
+  function setBadge(n) {
+    try { if (navigator.setAppBadge) (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch (e) { }
+  }
+  function send(msg) {
+    if (appWin) appWin.postMessage(Object.assign({ type: 'shinseikai-entry' }, msg), appOrigin);
+  }
+  function showBar(on) {
+    bar.style.display = on ? 'flex' : 'none';
+    document.documentElement.style.setProperty('--bar', on ? '52px' : '0px');
+  }
+  function later() {
+    try { return Number(localStorage.getItem('pushLater') || 0) > Date.now(); } catch (e) { return false; }
+  }
+
+  async function ready() {
+    if (!supported) return null;
+    if (!reg) reg = await navigator.serviceWorker.register('firebase-messaging-sw.js');
+    if (!messaging) {
+      firebase.initializeApp(cfg.firebaseConfig);
+      messaging = firebase.messaging();
+    }
+    return messaging;
+  }
+  async function sendToken(fresh) {
+    const m = await ready();
+    if (!m) return;
+    const t = await m.getToken({ vapidKey: cfg.vapidKey, serviceWorkerRegistration: reg });
+    if (t) send({ ev: 'pushToken', token: t, fresh: fresh });
+  }
+
+  window.addEventListener('message', e => {
+    if (!/\.googleusercontent\.com$/.test(new URL(e.origin).hostname) || !e.data || e.data.type !== 'shinseikai') return;
+    appWin = e.source; appOrigin = e.origin;
+    if (e.data.ev === 'ready') {
+      loggedIn = true;
+      setBadge(0);   // アプリを開いたので、未読は0
+      if (!supported) return;
+      if (Notification.permission === 'granted') { showBar(false); sendToken(false).catch(() => {}); }
+      else if (Notification.permission === 'default' && !later()) showBar(true);
+    }
+    if (e.data.ev === 'logout') { loggedIn = false; showBar(false); }
+  });
+
+  document.getElementById('pushOn').addEventListener('click', async () => {
+    try {
+      const p = await Notification.requestPermission();
+      showBar(false);
+      if (p === 'granted') await sendToken(true);
+    } catch (err) { showBar(false); alert('通知をオンにできませんでした。'); }
+  });
+  document.getElementById('pushLater').addEventListener('click', () => {
+    try { localStorage.setItem('pushLater', String(Date.now() + 3 * 864e5)); } catch (e) { }
+    showBar(false);
+  });
+
+  // ホーム画面から開き直したら、最新の内容を読み込み直す
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && loggedIn) send({ ev: 'refresh' });
+  });
+}
+</script>
+</body>
+</html>
