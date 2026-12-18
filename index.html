@@ -82,6 +82,16 @@
       else if (Notification.permission === 'default' && !later()) showBar(true);
     }
     if (e.data.ev === 'logout') { loggedIn = false; showBar(false); }
+    // 新しいバージョンがあるとき：アプリの画面を読み込み直す（1分に1回まで）
+    if (e.data.ev === 'reload') {
+      let last = 0;
+      try { last = Number(sessionStorage.getItem('reloadAt') || 0); } catch (err) { }
+      if (Date.now() - last > 60000) {
+        try { sessionStorage.setItem('reloadAt', String(Date.now())); } catch (err) { }
+        const f = document.getElementById('app');
+        f.src = f.src.split('?')[0] + '?v=' + Date.now();
+      }
+    }
   });
 
   document.getElementById('pushOn').addEventListener('click', async () => {
@@ -98,7 +108,7 @@
 
   // ホーム画面から開き直したら、最新の内容を読み込み直す
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && loggedIn) send({ ev: 'refresh' });
+    if (document.visibilityState === 'visible') send({ ev: 'refresh' });
   });
 }
 </script>
